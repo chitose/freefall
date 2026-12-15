@@ -56,5 +56,7 @@ linux-install: $(PY)
 	mkdir -p $(HOME)/.local/bin $(HOME)/.config/omarchy/plugins
 	ln -sfn $(CURDIR)/.venv/bin/freefall $(HOME)/.local/bin/freefall
 	ln -sfn $(CURDIR)/linux/omarchy/freefall.bar $(HOME)/.config/omarchy/plugins/freefall.bar
-	@echo "Put it on the bar:  omarchy bar put freefall.bar --section right"
+	ln -sfn $(CURDIR)/linux/omarchy/freefall.companion $(HOME)/.config/omarchy/plugins/freefall.companion
+	@echo "Put it on the bar:  omarchy plugin enable freefall.bar && omarchy bar put freefall.bar --section right"
+	@echo "Companion overlay:  omarchy plugin enable freefall.companion"
 	@echo "Hotkeys + autostart: see linux/omarchy/freefall.lua"

@@ -228,7 +228,7 @@ freefall desktop --provider openrouter:google/gemini-3.1-flash-lite   # or autos
 freefall ctl run "open a new browser tab"                              # --live to act for real
 ```
 
-Click the parachute to type a task (dry run or live), talk, or stop; right click stops. [linux/omarchy/freefall.lua](linux/omarchy/freefall.lua) adds autostart, hold Super+Ctrl+G to talk and Super+Ctrl+Esc to stop. Limits for now: `--exclude-app` takes Hyprland window classes, Background mode and the on-screen companion are macOS only, shortcut keys assume a US layout, and grim capture is about 250 ms a frame.
+Click the parachute to type a task (dry run or live), talk, or stop; right click stops. [linux/omarchy/freefall.lua](linux/omarchy/freefall.lua) adds autostart, hold Super+Ctrl+G to talk and Super+Ctrl+Esc to stop. The `freefall.companion` plugin (`omarchy plugin enable freefall.companion`) is the on-screen companion: a click-through overlay that flies a ring to each point the agent is about to act on, labelled with the action (tagged "dry run" unless live). Every `freefall run` on Linux feeds it through `$XDG_RUNTIME_DIR/freefall/companion.json`. Limits for now: `--exclude-app` takes Hyprland window classes, Background mode is macOS only, shortcut keys assume a US layout, and grim capture is about 250 ms a frame.
 
 ## Use it from other agents (MCP)
 

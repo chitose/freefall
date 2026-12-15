@@ -350,6 +350,8 @@ async def _run_async(args, cfg: Config) -> int:
     from .telemetry import Telemetry
 
     live = bool(args.live)
+    from .platform import is_darwin
+
     clock = SessionClock()
     out = Printer(clock)
     tele = Telemetry(cfg.runs_dir, clock)
@@ -390,6 +392,12 @@ async def _run_async(args, cfg: Config) -> int:
         tele.close()
         return 2
     executor = Executor(exec_backend, clock, killswitch, live=live)
+    companion = None
+    if not is_darwin():
+        from .companion import Companion
+
+        companion = Companion(live)
+        executor.on_target = companion.target
     gate = SafetyGate(decider, threshold=cfg.risk_threshold, timeout_s=cfg.risk_timeout_s, mode=cfg.risk_check,
                       confirm=terminal_confirm, live=live)
     tasks = TaskStore(Path(cfg.data_dir) / "tasks.sqlite", session=tele.session_id)
@@ -444,6 +452,8 @@ async def _run_async(args, cfg: Config) -> int:
         executor.release_all()
         if hasattr(exec_backend, "close"):
             exec_backend.close()
+        if companion:
+            companion.idle()
         capturer.stop()
         if monitor:
             monitor.stop()
