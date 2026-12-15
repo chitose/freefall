@@ -209,6 +209,27 @@ Swift tests run offline (no capture, no microphone, no posted input; one test st
 cd app && ./scripts/test.sh                # use this rather than plain `swift test` with only the Command Line Tools
 ```
 
+## Linux (Omarchy / Hyprland)
+
+The Python brain runs on Arch with Hyprland (the macOS app does not). Live input goes through Hyprland's IPC for the pointer, a uinput device for clicks and keys, and `wtype` for text; Esc twice and stop-on-touch read `/dev/input`.
+
+```bash
+sudo pacman -S grim wtype pipewire        # usually there already on Omarchy
+sudo usermod -aG input $USER              # /dev/uinput and /dev/input; log in again
+make brain-only && make doctor            # Python 3.11-3.13 in .venv
+make demo                                 # dry run on your screen, no key
+```
+
+Desktop integration: `make linux-install` links `freefall` into `~/.local/bin` and the bar plugin into `~/.config/omarchy/plugins/freefall.bar`. Then:
+
+```bash
+omarchy bar put freefall.bar --section right
+freefall desktop --provider openrouter:google/gemini-3.1-flash-lite   # or autostart it
+freefall ctl run "open a new browser tab"                              # --live to act for real
+```
+
+Click the parachute to type a task (dry run or live), talk, or stop; right click stops. [linux/omarchy/freefall.lua](linux/omarchy/freefall.lua) adds autostart, hold Super+Ctrl+G to talk and Super+Ctrl+Esc to stop. Limits for now: `--exclude-app` takes Hyprland window classes, Background mode and the on-screen companion are macOS only, shortcut keys assume a US layout, and grim capture is about 250 ms a frame.
+
 ## Use it from other agents (MCP)
 
 `freefall mcp` serves MCP over stdio. For HTTP, set `FREEFALL_MCP_TOKEN` to a random secret generated with `openssl rand -hex 32`, start `freefall mcp --http 127.0.0.1:8766`, and send `Authorization: Bearer <token>` on every request to `http://127.0.0.1:8766/mcp`. Put your provider keys in the environment the server starts in. If a client cannot find `freefall`, use the full path from `command -v freefall`.

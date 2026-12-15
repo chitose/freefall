@@ -597,7 +597,7 @@ def cmd_bench(args) -> int:
 
 # ------------------------------------------------------------------------ main
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="freefall", description="Voice-and-screen computer-use agent for macOS")
+    p = argparse.ArgumentParser(prog="freefall", description="Voice-and-screen computer-use agent for macOS and Linux (Hyprland)")
     p.add_argument("--version", action="version", version=f"freefall {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -667,10 +667,47 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--runs-dir", help="write a JSONL timing log per app session here (local only)")
     serve.add_argument("--pointer", help="pointer lane for `point` lines: dexter or dexter:ws://host:port/ws")
     serve.set_defaults(func=cmd_serve)
+    dt = sub.add_parser("desktop", help="Linux desktop daemon for the bar plugin and hotkeys")
+    for key in ("provider", "decider", "stt", "config"):
+        dt.add_argument("--" + key)
+    dt.set_defaults(func=cmd_desktop)
+    ctl = sub.add_parser("ctl", help="drive the desktop daemon: run, stop, status, ptt-start, ptt-stop, ptt-toggle")
+    ctl.add_argument("op", choices=["run", "stop", "status", "ptt-start", "ptt-stop", "ptt-toggle"])
+    ctl.add_argument("text", nargs="*", help="task text for run")
+    ctl.add_argument("--live", action="store_true", help="inject real input (default: dry run)")
+    ctl.set_defaults(func=cmd_ctl)
     mcp = sub.add_parser("mcp", help="expose local brain tools over stdio or HTTP")
     mcp.add_argument("--http", metavar="127.0.0.1:8766")
     mcp.set_defaults(func=cmd_mcp)
     return p
+
+
+def cmd_desktop(args) -> int:
+    from .desktop import Desktop
+
+    extra: list[str] = []
+    for key in ("provider", "decider", "stt", "config"):
+        if getattr(args, key, None):
+            extra += [f"--{key}", getattr(args, key)]
+    try:
+        asyncio.run(Desktop(extra).serve())
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+def cmd_ctl(args) -> int:
+    import json
+
+    from .desktop import call
+
+    try:
+        out = call(args.op, text=" ".join(args.text) or None, live=args.live)
+    except OSError:
+        print("freefall desktop is not running (start it: freefall desktop)", file=sys.stderr)
+        return 2
+    print(json.dumps(out, indent=1))
+    return 1 if "error" in out else 0
 
 
 def serve_notes(cfg: Config) -> list[str]:

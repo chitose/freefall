@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "freefall.bar",
+  "name": "Freefall",
+  "version": "0.1.0",
+  "author": "freefall",
+  "description": "Freefall voice and screen agent: status, push to talk, run and stop tasks",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Freefall",
+    "description": "Freefall agent status, push to talk and stop",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

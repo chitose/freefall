@@ -2,7 +2,7 @@
 PY := .venv/bin/python
 CLI := $(PY) -m freefall.cli
 
-.PHONY: app app-debug brain-only open brain doctor demo test test-python test-swift clean help
+.PHONY: app app-debug brain-only open brain doctor demo test test-python test-swift clean help linux-install
 
 help:
 	@echo "make app         Python brain + Freefall.app in one go (scripts/install.sh)"
@@ -13,6 +13,7 @@ help:
 	@echo "make brain       run the brain on ws://127.0.0.1:8765 (the app starts one by itself)"
 	@echo "make test        Python tests and Swift tests"
 	@echo "make clean       remove .venv and build output"
+	@echo "make linux-install  Linux (Omarchy): freefall on PATH and the bar plugin, both as symlinks"
 
 app:
 	scripts/install.sh
@@ -49,3 +50,11 @@ test-swift:
 
 clean:
 	rm -rf .venv app/build app/.build
+
+# Linux (Omarchy): link the CLI into ~/.local/bin and the bar plugin into the shell's plugin folder.
+linux-install: $(PY)
+	mkdir -p $(HOME)/.local/bin $(HOME)/.config/omarchy/plugins
+	ln -sfn $(CURDIR)/.venv/bin/freefall $(HOME)/.local/bin/freefall
+	ln -sfn $(CURDIR)/linux/omarchy/freefall.bar $(HOME)/.config/omarchy/plugins/freefall.bar
+	@echo "Put it on the bar:  omarchy bar put freefall.bar --section right"
+	@echo "Hotkeys + autostart: see linux/omarchy/freefall.lua"
