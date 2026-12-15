@@ -1,6 +1,7 @@
 """Planner prompt and per-turn context."""
 from __future__ import annotations
 
+from ..platform import platform_name
 from ..types import Frame
 
 SYSTEM_PROMPT = """You are Freefall, an agent that operates a macOS computer for the user by emitting short command lines. Each line is executed the moment you finish writing it, while you keep writing.
@@ -45,13 +46,40 @@ point "Click the \\"Apply\\" button"   (one short mouse step: click, double clic
 """
 
 
-def system_prompt(space: str = "pixels", *, pointer: bool = False) -> str:
+LINUX_SHORTCUTS = (
+    "- Prefer keyboard shortcuts: super+space opens the app launcher, ctrl+l focuses a browser address bar, "
+    "ctrl+t opens a new tab, super+1..9 switches workspaces. On this Linux desktop cmd means the super key; "
+    "app shortcuts use ctrl, not cmd.\n"
+    "- Use app menus by keyboard where you can: press the item's shortcut (ctrl+o, ctrl+s), or alt plus the "
+    "underlined letter of a menu."
+)
+
+
+def linux_prompt(prompt: str) -> str:
+    """The macOS prompt rewritten for a Linux (Hyprland) desktop."""
+    lines = prompt.split("\n")
+    out = []
+    for line in lines:
+        if line.startswith("- Prefer keyboard shortcuts:"):
+            out.append(LINUX_SHORTCUTS)
+        elif line.startswith("- Use app menus by keyboard"):
+            continue
+        else:
+            out.append(line)
+    text = "\n".join(out)
+    text = text.replace("operates a macOS computer", "operates a Linux (Hyprland, Wayland) computer")
+    return text.replace("press cmd+l, press return, press cmd+shift+t", "press ctrl+l, press return, press ctrl+shift+t")
+
+
+def system_prompt(space: str = "pixels", *, pointer: bool = False, platform: str | None = None) -> str:
     """The planner prompt in the coordinate space the model writes.
 
     pointer: add the `point "..."` line. Its instruction carries no
     coordinates, so it reads the same in every space.
     """
     prompt = SYSTEM_PROMPT
+    if (platform or platform_name()) != "darwin":
+        prompt = linux_prompt(prompt)
     if space == "norm1000":
         prompt = prompt.replace("coordinates are pixels in the attached screenshot, origin top-left", GRID_NOTE)
     return prompt + (POINT_PROMPT if pointer else "")

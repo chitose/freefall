@@ -78,20 +78,22 @@ def _linux_checks() -> list[tuple[str, str, str]]:
 
     rows = [("Hyprland session", "ok" if platform_name() == "hyprland" else "MISSING", "display layout, capture")]
     for tool, why in (("hyprctl", "displays, cursor, windows"), ("grim", "capture"),
-                      ("ydotool", "--live clicks and keys (phase 2)"), ("wtype", "--live typing (phase 2)")):
+                      ("wtype", "--live typing")):
         rows.append((tool, "ok" if shutil.which(tool) else "MISSING", why))
-    sock = os.environ.get("YDOTOOL_SOCKET") or f"/run/user/{os.getuid()}/.ydotool_socket"
-    if not os.path.exists(sock) and os.path.exists("/tmp/.ydotool_socket"):
-        sock = "/tmp/.ydotool_socket"
-    rows.append(("ydotoold", "ok" if os.path.exists(sock) else "not running", "--live input (phase 2)"))
-    rows.append(("/dev/uinput", "ok" if os.access("/dev/uinput", os.W_OK) else "no access", "--live input (phase 2)"))
+    try:
+        import evdev  # noqa: F401
+
+        rows.append(("python-evdev", "ok", "--live input, Esc x2"))
+    except Exception:
+        rows.append(("python-evdev", "MISSING", "--live input, Esc x2"))
+    rows.append(("/dev/uinput", "ok" if os.access("/dev/uinput", os.W_OK) else "no access", "--live input"))
     events = glob.glob("/dev/input/event*")
     readable = bool(events) and all(os.access(e, os.R_OK) for e in events[:3])
     try:
         in_group = "input" in {grp.getgrgid(g).gr_name for g in os.getgroups()}
     except Exception:
         in_group = False
-    rows.append(("Input group", "ok" if readable or in_group else "MISSING", "user-input interrupt, Esc x2 (phase 2)"))
+    rows.append(("Input group", "ok" if readable or in_group else "MISSING", "user-input interrupt, Esc x2"))
     rows.append(("Microphone", "ok" if shutil.which("pw-cat") or shutil.which("arecord") else "unknown", "--voice"))
     return rows
 
@@ -101,10 +103,10 @@ LINUX_FIXES = {
                         "supports Hyprland only for now; run it from a terminal inside Hyprland.",
     "hyprctl": "hyprctl is missing. It ships with Hyprland: pacman -S hyprland.",
     "grim": "grim is missing, so Freefall cannot see the screen. Install it: sudo pacman -S grim",
-    "ydotool": "ydotool is missing, so --live cannot click or press keys. Install it: sudo pacman -S ydotool",
     "wtype": "wtype is missing, so --live cannot type text. Install it: sudo pacman -S wtype",
-    "ydotoold": "The ydotool daemon is not running. Start it: systemctl --user enable --now ydotool",
-    "/dev/uinput": "This user cannot write /dev/uinput, so ydotool cannot inject input. Add yourself to the input "
+    "python-evdev": "python-evdev is missing from the venv, so --live and Esc x2 cannot work. "
+                    "Reinstall: make brain-only",
+    "/dev/uinput": "This user cannot write /dev/uinput, so --live cannot click or press keys. Add yourself to the input "
                    "group (sudo usermod -aG input $USER) and log in again.",
     "Input group": "This user cannot read /dev/input, so Esc twice and stop-on-touch cannot work. "
                    "sudo usermod -aG input $USER, then log in again.",
@@ -331,7 +333,8 @@ def cmd_doctor(args) -> int:
 # ------------------------------------------------------------------------- run
 async def _run_async(args, cfg: Config) -> int:
     from .act.executor import Executor
-    from .act.quartz import DryRunBackend, QuartzBackend
+    from .act.platform import input_monitor, live_backend
+    from .act.quartz import DryRunBackend
     from .brain import Brain, BrainConfig, Printer, timing_table
     from .capture.backends import make_backend
     from .capture.capturer import Capturer
@@ -347,12 +350,6 @@ async def _run_async(args, cfg: Config) -> int:
     from .telemetry import Telemetry
 
     live = bool(args.live)
-    from .platform import is_darwin
-
-    if live and not is_darwin():
-        print("freefall: --live is macOS only for now; on Linux use the dry run (live input is coming next).",
-              file=sys.stderr)
-        return 2
     clock = SessionClock()
     out = Printer(clock)
     tele = Telemetry(cfg.runs_dir, clock)
@@ -385,7 +382,13 @@ async def _run_async(args, cfg: Config) -> int:
     capturer.start()
 
     killswitch = KillSwitch()
-    exec_backend = QuartzBackend() if live else DryRunBackend()
+    try:
+        exec_backend = live_backend() if live else DryRunBackend()
+    except Exception as exc:
+        out(f"live input unavailable: {exc}")
+        capturer.stop()
+        tele.close()
+        return 2
     executor = Executor(exec_backend, clock, killswitch, live=live)
     gate = SafetyGate(decider, threshold=cfg.risk_threshold, timeout_s=cfg.risk_timeout_s, mode=cfg.risk_check,
                       confirm=terminal_confirm, live=live)
@@ -404,9 +407,7 @@ async def _run_async(args, cfg: Config) -> int:
 
     monitor = None
     if not args.no_tap:
-        from .act.interrupt import UserInputMonitor
-
-        monitor = UserInputMonitor(
+        monitor = input_monitor(
             killswitch,
             on_user_input=(lambda kind: brain.interrupt(f"user {kind}")) if live else None,
             on_kill=lambda: out("KILL SWITCH: Esc x2, stopping"),
@@ -415,7 +416,8 @@ async def _run_async(args, cfg: Config) -> int:
         if monitor.error:
             out(f"warning: {monitor.error}; Esc x2 and user-input interruption are OFF")
             if live:
-                out("refusing --live without the input tap (needs Input Monitoring). Use --no-tap to override.")
+                out("refusing --live without the input tap (macOS: Input Monitoring; Linux: the input group). "
+                    "Use --no-tap to override.")
                 capturer.stop()
                 return 2
         else:
@@ -440,6 +442,8 @@ async def _run_async(args, cfg: Config) -> int:
         raise
     finally:
         executor.release_all()
+        if hasattr(exec_backend, "close"):
+            exec_backend.close()
         capturer.stop()
         if monitor:
             monitor.stop()

@@ -55,9 +55,57 @@ def test_doctor_fixes_linux_rows():
     from freefall.config import load_config
 
     cfg = load_config(None, {"provider": "fake:demo"})
-    rows = [("grim", "MISSING", "capture"), ("hyprctl", "ok", ""), ("ydotoold", "not running", ""),
+    rows = [("grim", "MISSING", "capture"), ("hyprctl", "ok", ""), ("python-evdev", "MISSING", ""),
             ("Microphone", "unknown", "--voice")]
     fixes = doctor_fixes(rows, set(), {"ollama"}, cfg)
     assert any("pacman -S grim" in f for f in fixes)
-    assert any("systemctl --user enable --now ydotool" in f for f in fixes)
+    assert any("python-evdev" in f for f in fixes)
     assert not any("System Settings" in f for f in fixes)
+
+
+def test_linux_prompt_swaps_mac_shortcuts():
+    from freefall.brain.prompt import system_prompt
+
+    mac = system_prompt(platform="darwin")
+    lin = system_prompt(platform="hyprland")
+    assert "cmd+space opens Spotlight" in mac and "macOS" in mac
+    assert "Spotlight" not in lin and "macOS" not in lin and "super+space" in lin
+    assert "press ctrl+l" in lin
+
+
+def test_evdev_key_table_covers_every_key():
+    from evdev import ecodes
+
+    from freefall.act.keys import KEY_CODES
+    from freefall.act.linux import EVDEV_KEYS
+
+    assert set(KEY_CODES) <= set(EVDEV_KEYS)
+    for name in EVDEV_KEYS.values():
+        assert hasattr(ecodes, name), name
+
+
+def test_movecursor_and_wheel():
+    from freefall.act.events import OSEvent
+    from freefall.act.linux import movecursor_command, wheel_values
+
+    assert movecursor_command(-959.2, 540.8) == "movecursor -959 541"
+    assert movecursor_command(-959.2, 540.8, lua=True) == "hl.dsp.cursor.move({x=-959,y=541})"
+    assert wheel_values(OSEvent("scroll", 0, 0, dx=2, dy=-3)) == (-3, -2)
+
+
+def test_evdev_classify_and_esc_twice_kills():
+    from evdev import ecodes as ec
+
+    from freefall.act.interrupt_linux import LinuxInputMonitor, classify
+    from freefall.safety.killswitch import KillSwitch
+
+    assert classify(ec.EV_KEY, ec.KEY_ESC, 1, ec)[0] == "key_down"
+    assert classify(ec.EV_KEY, ec.KEY_ESC, 0, ec) is None  # release ignored
+    assert classify(ec.EV_KEY, ec.BTN_LEFT, 1, ec) == ("mouse_down", None)
+    assert classify(ec.EV_REL, ec.REL_WHEEL, -1, ec) == ("scroll", None)
+    ks = KillSwitch()
+    mon = LinuxInputMonitor(ks)
+    for t in (10.0, 10.4):
+        kind, code = classify(ec.EV_KEY, ec.KEY_ESC, 1, ec)
+        mon._core.handle(kind, code, tagged=False, now=t)
+    assert ks.stopped
