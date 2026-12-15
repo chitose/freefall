@@ -68,7 +68,54 @@ def _vendor_has_key(cfg: Config, spec: str) -> bool:
 
 
 # ---------------------------------------------------------------------- doctor
+def _linux_checks() -> list[tuple[str, str, str]]:
+    """Tools and device access Freefall needs on Hyprland, as (name, status, what for)."""
+    import grp
+    import glob
+    import shutil
+
+    from .platform import platform_name
+
+    rows = [("Hyprland session", "ok" if platform_name() == "hyprland" else "MISSING", "display layout, capture")]
+    for tool, why in (("hyprctl", "displays, cursor, windows"), ("grim", "capture"),
+                      ("ydotool", "--live clicks and keys (phase 2)"), ("wtype", "--live typing (phase 2)")):
+        rows.append((tool, "ok" if shutil.which(tool) else "MISSING", why))
+    sock = os.environ.get("YDOTOOL_SOCKET") or f"/run/user/{os.getuid()}/.ydotool_socket"
+    if not os.path.exists(sock) and os.path.exists("/tmp/.ydotool_socket"):
+        sock = "/tmp/.ydotool_socket"
+    rows.append(("ydotoold", "ok" if os.path.exists(sock) else "not running", "--live input (phase 2)"))
+    rows.append(("/dev/uinput", "ok" if os.access("/dev/uinput", os.W_OK) else "no access", "--live input (phase 2)"))
+    events = glob.glob("/dev/input/event*")
+    readable = bool(events) and all(os.access(e, os.R_OK) for e in events[:3])
+    try:
+        in_group = "input" in {grp.getgrgid(g).gr_name for g in os.getgroups()}
+    except Exception:
+        in_group = False
+    rows.append(("Input group", "ok" if readable or in_group else "MISSING", "user-input interrupt, Esc x2 (phase 2)"))
+    rows.append(("Microphone", "ok" if shutil.which("pw-cat") or shutil.which("arecord") else "unknown", "--voice"))
+    return rows
+
+
+LINUX_FIXES = {
+    "Hyprland session": "This is not a Hyprland session (HYPRLAND_INSTANCE_SIGNATURE is unset). Freefall on Linux "
+                        "supports Hyprland only for now; run it from a terminal inside Hyprland.",
+    "hyprctl": "hyprctl is missing. It ships with Hyprland: pacman -S hyprland.",
+    "grim": "grim is missing, so Freefall cannot see the screen. Install it: sudo pacman -S grim",
+    "ydotool": "ydotool is missing, so --live cannot click or press keys. Install it: sudo pacman -S ydotool",
+    "wtype": "wtype is missing, so --live cannot type text. Install it: sudo pacman -S wtype",
+    "ydotoold": "The ydotool daemon is not running. Start it: systemctl --user enable --now ydotool",
+    "/dev/uinput": "This user cannot write /dev/uinput, so ydotool cannot inject input. Add yourself to the input "
+                   "group (sudo usermod -aG input $USER) and log in again.",
+    "Input group": "This user cannot read /dev/input, so Esc twice and stop-on-touch cannot work. "
+                   "sudo usermod -aG input $USER, then log in again.",
+}
+
+
 def _perm_checks() -> list[tuple[str, str, str]]:
+    from .platform import is_darwin
+
+    if not is_darwin():
+        return _linux_checks()
     rows = []
     try:
         import Quartz as Q
@@ -158,6 +205,9 @@ def doctor_fixes(perms: list[tuple[str, str, str]], key_vendors: set[str], local
                 fixes.append(f"Microphone is blocked for {host_app}. Only needed for --voice. Turn it on in "
                              "System Settings > Privacy & Security > Microphone, then restart the app.")
             continue
+        if status != "ok" and name in LINUX_FIXES:
+            fixes.append(LINUX_FIXES[name])
+            continue
         if status == "ok" or name not in PERM_PANES:
             continue
         pane, label, effect = PERM_PANES[name]
@@ -225,7 +275,9 @@ def _port_open(host: str, port: int) -> bool:
 def cmd_doctor(args) -> int:
     cfg = _config_from_args(args)
     print(f"freefall {__version__} doctor\n")
-    print("Permissions (granted to the app that runs this terminal):")
+    from .platform import is_darwin
+
+    print("Permissions (granted to the app that runs this terminal):" if is_darwin() else "Desktop and tools:")
     perms = _perm_checks()
     for name, status, why in perms:
         print(f"  {name:<17} {status:<14} {why}")
@@ -295,6 +347,12 @@ async def _run_async(args, cfg: Config) -> int:
     from .telemetry import Telemetry
 
     live = bool(args.live)
+    from .platform import is_darwin
+
+    if live and not is_darwin():
+        print("freefall: --live is macOS only for now; on Linux use the dry run (live input is coming next).",
+              file=sys.stderr)
+        return 2
     clock = SessionClock()
     out = Printer(clock)
     tele = Telemetry(cfg.runs_dir, clock)
@@ -545,7 +603,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help="read VENDOR's key from env var ENV (e.g. anthropic=MY_CLAUDE_KEY)")
         sp.add_argument("--display", type=int, help="0 = display under cursor (default), N = Nth display")
         sp.add_argument("--exclude-app", action="append", metavar="BUNDLE_ID", help="hide an app from capture")
-        sp.add_argument("--capture-backend", default="auto", choices=["auto", "sck", "mss"])
+        sp.add_argument("--capture-backend", default="auto", choices=["auto", "sck", "grim", "mss"])
 
     r = sub.add_parser("run", help="run the agent loop")
     common(r)
