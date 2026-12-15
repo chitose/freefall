@@ -82,3 +82,12 @@ def test_base_urls_from_toml(tmp_path, monkeypatch):
     cfg = load_config(f, {})
     assert cfg.provider == "openai-compatible:qwen3-vl"
     assert cfg.base_url("openai-compatible") == "https://llm.lan/v1"
+
+
+def test_thinking_off_reaches_both_payloads():
+    cfg = load_config(None, {"thinking": "off"})
+    oc = get_provider("openai-compatible:m", cfg)
+    assert oc.payload([Message("user", "hi")], [], 50)["thinking"] == {"type": "disabled"}
+    assert "thinking" not in get_provider("openai-compatible:m", load_config(None, {})).payload(
+        [Message("user", "hi")], [], 50)
+    assert get_provider("anthropic-compatible:m", cfg).thinking == "off"

@@ -34,7 +34,9 @@ class AnthropicProvider:
     supports_images = True
     supports_audio_in = False
 
-    def __init__(self, model: str, api_key: str | None, base_url: str, vendor: str = "anthropic"):
+    def __init__(self, model: str, api_key: str | None, base_url: str, vendor: str = "anthropic",
+                 thinking: str = "auto"):
+        self.thinking = thinking
         self.model = model
         self.vendor = vendor
         self.name = f"{vendor}:{model}"
@@ -63,6 +65,8 @@ class AnthropicProvider:
             if compatible:  # many Anthropic-compatible gateways take a bearer token instead
                 headers["authorization"] = f"Bearer {self._key}"
         payload = build_payload(self.model, messages, images, max_tokens)
+        if self.thinking == "off":
+            payload["thinking"] = {"type": "disabled"}
         async for ev in sse_json(
             f"{self.base_url}/messages", headers=headers, payload=payload, timing=self.timing, base_url=self.base_url
         ):
@@ -88,4 +92,5 @@ class AnthropicProvider:
 def create(model: str, config, vendor: str = "anthropic") -> AnthropicProvider:
     if vendor == "claude":
         vendor = "anthropic"
-    return AnthropicProvider(model, config.api_key(vendor), config.base_url(vendor), vendor=vendor)
+    return AnthropicProvider(model, config.api_key(vendor), config.base_url(vendor), vendor=vendor,
+                             thinking=getattr(config, "thinking", "auto"))

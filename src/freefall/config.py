@@ -74,6 +74,9 @@ class Config:
     max_turns: int = 6
     max_seconds: float = 120.0
     max_tokens: int = 600
+    # "off" asks reasoning models (DeepSeek, Claude, Qwen3, ...) to answer without a thinking
+    # pass: faster first command. "auto" sends nothing and leaves the model's default.
+    thinking: str = "auto"
     frames_per_turn: int = 1
     app_response_timeout_s: float = 1.5
     coordinate_space: str = "auto"  # how the planner writes X Y: auto (per provider) | pixels | norm1000
