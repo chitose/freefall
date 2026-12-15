@@ -67,8 +67,10 @@ def summarize(line: str) -> str | None:
 
 
 class Desktop:
-    def __init__(self, extra: list[str]):
+    def __init__(self, extra: list[str], stt: str = ""):
         self.extra = extra
+        self.stt = stt  # "hex": push to talk through Omarchy's Hex; else record and pass a WAV to freefall run
+        self.hex_recording = False
         self.state = "idle"  # idle | listening | working | done | error
         self.live = False
         self.task = ""
@@ -148,6 +150,15 @@ class Desktop:
                     proc.kill()
                 stopped = True
         self.rec = None
+        if self.hex_recording:
+            from .audio import hex as hexstt
+
+            self.hex_recording = False
+            try:
+                await hexstt.stop()  # discard the transcript
+            except Exception:
+                pass
+            stopped = True
         self.state = "idle"
         self.publish()
         return {"ok": True, "stopped": stopped}
@@ -156,6 +167,16 @@ class Desktop:
     async def ptt_start(self) -> dict:
         if self.busy:
             return {"error": "a task is already running; stop it first"}
+        if self.stt == "hex":
+            from .audio import hex as hexstt
+
+            if not self.hex_recording:
+                await hexstt.start()
+                self.hex_recording = True
+                self.state, self.task = "listening", ""
+                self.lines.clear()
+                self.publish()
+            return {"ok": True}
         if self.rec is not None:
             return {"ok": True}
         if not shutil.which("pw-record"):
@@ -172,6 +193,18 @@ class Desktop:
         return {"ok": True}
 
     async def ptt_stop(self, live: bool) -> dict:
+        if self.stt == "hex":
+            from .audio import hex as hexstt
+
+            if not self.hex_recording:
+                return {"error": "not recording"}
+            self.hex_recording = False
+            text = await hexstt.stop()
+            if not text:
+                self.state = "idle"
+                self.publish()
+                return {"ok": True, "ignored": "no speech"}
+            return await self.run(text, live)
         rec, wav, self.rec = self.rec, self.wav, None
         if rec is None or wav is None:
             return {"error": "not recording"}
@@ -202,7 +235,8 @@ class Desktop:
             elif op == "ptt-stop":
                 out = await self.ptt_stop(live)
             elif op == "ptt-toggle":
-                out = await (self.ptt_stop(live) if self.rec else self.ptt_start())
+                recording = self.rec is not None or self.hex_recording
+                out = await (self.ptt_stop(live) if recording else self.ptt_start())
             else:
                 out = {"error": f"unknown op {op!r}"}
         except Exception as exc:

@@ -80,6 +80,9 @@ def make_stt(spec: str, config: Config) -> STT:
     vendor, model = split_spec(spec)
     if vendor == "fake":
         return FakeSTT(model)
+    if vendor == "hex":
+        raise ValueError("stt = \"hex\" works with push to talk in freefall desktop (Super+Ctrl+G or the bar); "
+                         "for freefall run --voice use an API speech-to-text")
     if vendor in {"openai", "groq", "openai-compatible", "audio-compatible"}:
         return OpenAITranscription(model, config.api_key(vendor), config.base_url(vendor), vendor)
     raise ValueError(f"unknown STT {spec!r}")

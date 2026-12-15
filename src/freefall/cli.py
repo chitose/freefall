@@ -96,6 +96,7 @@ def _linux_checks() -> list[tuple[str, str, str]]:
         in_group = False
     rows.append(("Input group", "ok" if readable or in_group else "MISSING", "user-input interrupt, Esc x2"))
     rows.append(("Microphone", "ok" if shutil.which("pw-cat") or shutil.which("arecord") else "unknown", "--voice"))
+    rows.append(("Hex dictation", "ok" if shutil.which("hex") else "not installed", "stt = \"hex\" push to talk"))
     return rows
 
 
@@ -109,6 +110,8 @@ LINUX_FIXES = {
                     "Reinstall: make brain-only",
     "/dev/uinput": "This user cannot write /dev/uinput, so --live cannot click or press keys. Add yourself to the input "
                    "group (sudo usermod -aG input $USER) and log in again.",
+    "Hex dictation": "Hex is not installed, so stt = \"hex\" cannot hear you. Install it: "
+                     "omarchy-install-dictation-hex (or Setup > Defaults > Dictation > Hex).",
     "Input group": "This user cannot read /dev/input, so Esc twice and stop-on-touch cannot work. "
                    "sudo usermod -aG input $USER, then log in again.",
 }
@@ -756,8 +759,9 @@ def cmd_desktop(args) -> int:
     for key in ("provider", "decider", "stt", "config"):
         if getattr(args, key, None):
             extra += [f"--{key}", getattr(args, key)]
+    stt = getattr(args, "stt", None) or _config_from_args(args).stt
     try:
-        asyncio.run(Desktop(extra).serve())
+        asyncio.run(Desktop(extra, stt=stt).serve())
     except KeyboardInterrupt:
         pass
     return 0
