@@ -31,9 +31,16 @@ class Executor:
         self.killswitch = killswitch or KillSwitch()
         self.live = live
         self.held = HeldState()
+        # Optional hook: (command, global x or None, global y or None) before its events post.
+        self.on_target = None
 
     async def execute(self, cmd: Command, frame: Frame | None) -> ExecResult:
         res = ExecResult(cmd)
+        if cmd.verb == "say" and self.on_target is not None:
+            try:
+                self.on_target(cmd, None, None)
+            except Exception:
+                pass
         if cmd.verb not in INPUT_VERBS:
             res.posted_t = self.clock.now()
             return res
@@ -43,6 +50,12 @@ class Executor:
         except Exception as exc:
             res.error = str(exc)
             return res
+        if self.on_target is not None and cmd.verb != "wait":
+            point = next((e for e in res.events if e.x is not None and e.y is not None), None)
+            try:
+                self.on_target(cmd, point.x if point else None, point.y if point else None)
+            except Exception:
+                pass
         try:
             await self._post_events(res)
         except BaseException:

@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "freefall.companion",
+  "name": "Freefall companion",
+  "version": "0.1.0",
+  "author": "freefall",
+  "description": "Shows on screen where the Freefall agent is about to act",
+  "kinds": [
+    "panel"
+  ],
+  "keepLoaded": true,
+  "entryPoints": {
+    "panel": "Companion.qml"
+  }
+}

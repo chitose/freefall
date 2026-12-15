@@ -31,9 +31,15 @@ step() { printf '\n==> %s\n' "$1"; }
 fail() { printf '\nerror: %s\n' "$1" >&2; exit 1; }
 START=$(date +%s)
 
-[ "$(uname -s)" = Darwin ] || fail "Freefall runs on macOS only."
-MACOS_MAJOR=$(sw_vers -productVersion | cut -d. -f1)
-[ "$MACOS_MAJOR" -ge 14 ] || fail "Freefall needs macOS 14 or newer (this Mac has $(sw_vers -productVersion))."
+OS="$(uname -s)"
+if [ "$OS" = Darwin ]; then
+  MACOS_MAJOR=$(sw_vers -productVersion | cut -d. -f1)
+  [ "$MACOS_MAJOR" -ge 14 ] || fail "Freefall needs macOS 14 or newer (this Mac has $(sw_vers -productVersion))."
+elif [ "$OS" = Linux ]; then
+  APP_BUILD=0  # the Swift app is macOS only; on Linux install the brain (CLI) only
+else
+  fail "Freefall runs on macOS and Linux (Hyprland) only."
+fi
 
 # ---------------------------------------------------------------- Python brain
 step "Python brain (.venv)"
@@ -52,7 +58,7 @@ pick_python() {
 if [ ! -x "$VENV/bin/python" ] || ! "$VENV/bin/python" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null; then
   rm -rf "$VENV"
   if [ -n "$UV" ]; then
-    "$UV" venv --quiet --python ">=3.11" "$VENV"
+    "$UV" venv --quiet --python ">=3.11,<3.14" "$VENV"
   else
     PY="$(pick_python)" || fail "Python 3.11 or newer is missing. Install uv (https://docs.astral.sh/uv/) or Python from python.org or Homebrew (brew install python)."
     "$PY" -m venv "$VENV"
@@ -67,12 +73,14 @@ fi
 "$VENV/bin/python" -m freefall.cli --version >/dev/null || fail "the brain did not import; see the pip output above"
 echo "    brain installed (pinned dependencies)"
 
-# Tell the app where its brain is. Paths only, never keys.
+# Tell the app where its brain is. Paths only, never keys. (macOS app only.)
+if [ "$OS" = Darwin ]; then
 SUPPORT="$HOME/Library/Application Support/Freefall"
 mkdir -p "$SUPPORT"
 "$VENV/bin/python" -c 'import json, sys; json.dump({"python": sys.argv[1], "root": sys.argv[2]}, open(sys.argv[3], "w"), indent=2)' \
   "$VENV/bin/python" "$ROOT" "$SUPPORT/brain.json"
 echo "    recorded in $SUPPORT/brain.json"
+fi
 
 # ---------------------------------------------------------------- Swift app
 if [ "$APP_BUILD" = 1 ]; then

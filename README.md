@@ -209,6 +209,42 @@ Swift tests run offline (no capture, no microphone, no posted input; one test st
 cd app && ./scripts/test.sh                # use this rather than plain `swift test` with only the Command Line Tools
 ```
 
+## Linux (Omarchy / Hyprland)
+
+The Python brain runs on Arch with Hyprland (the macOS app does not). Live input goes through Hyprland's IPC for the pointer, a uinput device for clicks and keys, and `wtype` for text; Esc twice and stop-on-touch read `/dev/input`.
+
+```bash
+sudo pacman -S grim wtype pipewire        # usually there already on Omarchy
+sudo usermod -aG input $USER              # /dev/uinput and /dev/input; log in again
+make brain-only && make doctor            # Python 3.11-3.13 in .venv
+make demo                                 # dry run on your screen, no key
+```
+
+Desktop integration: `make linux-install` links `freefall` into `~/.local/bin` and the bar plugin into `~/.config/omarchy/plugins/freefall.bar`. Then:
+
+```bash
+omarchy bar put freefall.bar --section right
+freefall desktop --provider openrouter:google/gemini-3.1-flash-lite   # or autostart it
+freefall ctl run "open a new browser tab"                              # --live to act for real
+```
+
+**Any OpenAI- or Anthropic-compatible endpoint.** Put the model and base URL in `~/.config/freefall/config.toml` and the key in your login keyring (`freefall key set openai-compatible`, read from GNOME Keyring through `secret-tool`; an environment variable still wins). The model must accept images.
+
+```toml
+provider = "openai-compatible:qwen3-vl-30b"        # POST {base}/chat/completions
+# provider = "anthropic-compatible:glm-5v"         # POST {base}/messages (x-api-key and Bearer)
+decider = "local"                                  # or structured:openai-compatible:<small model>
+stt = "audio-compatible:whisper-large-v3"          # push to talk: POST {audio base}/audio/transcriptions
+tts = "audio-compatible:kokoro:af_heart"           # speak say lines: POST {audio base}/audio/speech (model:voice)
+
+[base_urls]
+"openai-compatible" = "https://llm.example.com/v1"
+"anthropic-compatible" = "https://gateway.example.com/v1"
+"audio-compatible" = "http://localhost:8880/v1"    # any OpenAI audio API server (speaches, LocalAI, Groq, ...)
+```
+
+On Omarchy, `stt = "hex"` makes push to talk use Hex, Omarchy's local dictation (install: `omarchy-install-dictation-hex`): no server and no key, and Freefall reads the transcript with `hex dictation stop --print` instead of pasting it. `audio-compatible` is its own server and key (`freefall key set audio-compatible`, optional for local servers), so speech can come from somewhere other than the chat model. Speech plays through `pw-play` on a background thread and never holds up the agent. `freefall doctor` shows which key and base URL each one resolves to. Click the parachute to type a task (dry run or live), talk, or stop; right click stops. [linux/omarchy/freefall.lua](linux/omarchy/freefall.lua) adds autostart, hold Super+Ctrl+G to talk and Super+Ctrl+Esc to stop. The `freefall.companion` plugin (`omarchy plugin enable freefall.companion`) is the on-screen companion: a click-through overlay that flies a ring to each point the agent is about to act on, labelled with the action (tagged "dry run" unless live). Every `freefall run` on Linux feeds it through `$XDG_RUNTIME_DIR/freefall/companion.json`. Limits for now: `--exclude-app` takes Hyprland window classes, Background mode is macOS only, shortcut keys assume a US layout, and grim capture is about 250 ms a frame.
+
 ## Use it from other agents (MCP)
 
 `freefall mcp` serves MCP over stdio. For HTTP, set `FREEFALL_MCP_TOKEN` to a random secret generated with `openssl rand -hex 32`, start `freefall mcp --http 127.0.0.1:8766`, and send `Authorization: Bearer <token>` on every request to `http://127.0.0.1:8766/mcp`. Put your provider keys in the environment the server starts in. If a client cannot find `freefall`, use the full path from `command -v freefall`.

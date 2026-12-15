@@ -34,7 +34,9 @@ class OpenAICompatibleProvider:
     supports_audio_in = False
     vendor = "openai-compatible"
 
-    def __init__(self, model: str, api_key: str | None, base_url: str, vendor: str | None = None):
+    def __init__(self, model: str, api_key: str | None, base_url: str, vendor: str | None = None,
+                 thinking: str = "auto"):
+        self.thinking = thinking
         if vendor:
             self.vendor = vendor
         self.model = model
@@ -53,7 +55,10 @@ class OpenAICompatibleProvider:
         return h
 
     def payload(self, messages: list[Message], images: Sequence[Frame], max_tokens: int) -> dict:
-        return build_payload(self.model, messages, images, max_tokens)
+        body = build_payload(self.model, messages, images, max_tokens)
+        if self.thinking == "off":
+            body["thinking"] = {"type": "disabled"}  # DeepSeek, GLM, Qwen-style servers; others ignore it
+        return body
 
     async def stream(
         self,
@@ -91,4 +96,5 @@ class OpenAICompatibleProvider:
 
 def create(model: str, config, vendor: str = "openai-compatible") -> OpenAICompatibleProvider:
     key_vendor = vendor if vendor in config.key_envs else "openai-compatible"
-    return OpenAICompatibleProvider(model, config.api_key(key_vendor), config.base_url(vendor), vendor=vendor)
+    return OpenAICompatibleProvider(model, config.api_key(key_vendor), config.base_url(vendor), vendor=vendor,
+                                    thinking=getattr(config, "thinking", "auto"))

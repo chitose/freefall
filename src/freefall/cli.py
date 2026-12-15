@@ -36,6 +36,7 @@ def _config_from_args(args) -> Config:
         "fps": getattr(args, "fps", None),
         "display": getattr(args, "display", None),
         "stt": getattr(args, "stt", None),
+        "tts": getattr(args, "tts", None),
         "runs_dir": getattr(args, "runs_dir", None),
         "pointer": getattr(args, "pointer", None),
     }
@@ -56,8 +57,8 @@ def _vendor_has_key(cfg: Config, spec: str) -> bool:
         return cfg.api_key("typesafe") is not None
     if vendor == "structured":
         return _vendor_has_key(cfg, rest)
-    if vendor in {"ollama", "lmstudio", "vllm", "openai-compatible"}:
-        return True
+    if vendor in {"ollama", "lmstudio", "vllm", "openai-compatible", "anthropic-compatible"}:
+        return True  # self-hosted or gateway: a key is optional
     key_vendor = {
         "claude": "anthropic", "google": "gemini", "gemini-live": "gemini", "gemini-computer-use": "gemini",
         "openai-realtime": "openai", "realtime": "openai",
@@ -68,7 +69,59 @@ def _vendor_has_key(cfg: Config, spec: str) -> bool:
 
 
 # ---------------------------------------------------------------------- doctor
+def _linux_checks() -> list[tuple[str, str, str]]:
+    """Tools and device access Freefall needs on Hyprland, as (name, status, what for)."""
+    import grp
+    import glob
+    import shutil
+
+    from .platform import platform_name
+
+    rows = [("Hyprland session", "ok" if platform_name() == "hyprland" else "MISSING", "display layout, capture")]
+    for tool, why in (("hyprctl", "displays, cursor, windows"), ("grim", "capture"),
+                      ("wtype", "--live typing")):
+        rows.append((tool, "ok" if shutil.which(tool) else "MISSING", why))
+    try:
+        import evdev  # noqa: F401
+
+        rows.append(("python-evdev", "ok", "--live input, Esc x2"))
+    except Exception:
+        rows.append(("python-evdev", "MISSING", "--live input, Esc x2"))
+    rows.append(("/dev/uinput", "ok" if os.access("/dev/uinput", os.W_OK) else "no access", "--live input"))
+    events = glob.glob("/dev/input/event*")
+    readable = bool(events) and all(os.access(e, os.R_OK) for e in events[:3])
+    try:
+        in_group = "input" in {grp.getgrgid(g).gr_name for g in os.getgroups()}
+    except Exception:
+        in_group = False
+    rows.append(("Input group", "ok" if readable or in_group else "MISSING", "user-input interrupt, Esc x2"))
+    rows.append(("Microphone", "ok" if shutil.which("pw-cat") or shutil.which("arecord") else "unknown", "--voice"))
+    rows.append(("Hex dictation", "ok" if shutil.which("hex") else "not installed", "stt = \"hex\" push to talk"))
+    return rows
+
+
+LINUX_FIXES = {
+    "Hyprland session": "This is not a Hyprland session (HYPRLAND_INSTANCE_SIGNATURE is unset). Freefall on Linux "
+                        "supports Hyprland only for now; run it from a terminal inside Hyprland.",
+    "hyprctl": "hyprctl is missing. It ships with Hyprland: pacman -S hyprland.",
+    "grim": "grim is missing, so Freefall cannot see the screen. Install it: sudo pacman -S grim",
+    "wtype": "wtype is missing, so --live cannot type text. Install it: sudo pacman -S wtype",
+    "python-evdev": "python-evdev is missing from the venv, so --live and Esc x2 cannot work. "
+                    "Reinstall: make brain-only",
+    "/dev/uinput": "This user cannot write /dev/uinput, so --live cannot click or press keys. Add yourself to the input "
+                   "group (sudo usermod -aG input $USER) and log in again.",
+    "Hex dictation": "Hex is not installed, so stt = \"hex\" cannot hear you. Install it: "
+                     "omarchy-install-dictation-hex (or Setup > Defaults > Dictation > Hex).",
+    "Input group": "This user cannot read /dev/input, so Esc twice and stop-on-touch cannot work. "
+                   "sudo usermod -aG input $USER, then log in again.",
+}
+
+
 def _perm_checks() -> list[tuple[str, str, str]]:
+    from .platform import is_darwin
+
+    if not is_darwin():
+        return _linux_checks()
     rows = []
     try:
         import Quartz as Q
@@ -158,6 +211,9 @@ def doctor_fixes(perms: list[tuple[str, str, str]], key_vendors: set[str], local
                 fixes.append(f"Microphone is blocked for {host_app}. Only needed for --voice. Turn it on in "
                              "System Settings > Privacy & Security > Microphone, then restart the app.")
             continue
+        if status != "ok" and name in LINUX_FIXES:
+            fixes.append(LINUX_FIXES[name])
+            continue
         if status == "ok" or name not in PERM_PANES:
             continue
         pane, label, effect = PERM_PANES[name]
@@ -165,7 +221,7 @@ def doctor_fixes(perms: list[tuple[str, str, str]], key_vendors: set[str], local
                      f"{host_app}, then quit and reopen it. Shortcut: "
                      f"open 'x-apple.systempreferences:com.apple.preference.security?{pane}'")
     vendor, _ = split_spec(cfg.provider)
-    usable = bool(key_vendors) or bool(local_up)
+    usable = bool(key_vendors) or bool(local_up) or (vendor.endswith("-compatible") and bool(cfg.base_url(vendor)))
     if not usable:
         fixes.append("No model is reachable: no API key in the environment and no local server running. Pick one: "
                      "export OPENROUTER_API_KEY=... (one key, many models), or paste a key in Freefall.app > "
@@ -225,7 +281,9 @@ def _port_open(host: str, port: int) -> bool:
 def cmd_doctor(args) -> int:
     cfg = _config_from_args(args)
     print(f"freefall {__version__} doctor\n")
-    print("Permissions (granted to the app that runs this terminal):")
+    from .platform import is_darwin
+
+    print("Permissions (granted to the app that runs this terminal):" if is_darwin() else "Desktop and tools:")
     perms = _perm_checks()
     for name, status, why in perms:
         print(f"  {name:<17} {status:<14} {why}")
@@ -241,15 +299,21 @@ def cmd_doctor(args) -> int:
     except Exception as exc:
         print(f"\nDisplays: error {exc}")
     print("\nProvider keys (env var names only, values never printed):")
-    for vendor in ("openai", "anthropic", "gemini", "openrouter", "openai-compatible", "typesafe", "deepgram"):
+    for vendor in ("openai", "anthropic", "gemini", "openrouter", "openai-compatible", "anthropic-compatible",
+                   "audio-compatible", "typesafe", "deepgram"):
         src = cfg.api_key_source(vendor)
-        status = f"found in ${src}" if src else "missing (" + " | ".join(cfg.key_envs.get(vendor, [])) + ")"
-        print(f"  {vendor:<18} {status}")
+        where = "in the login keyring" if src == "keyring" else f"in ${src}"
+        if vendor.endswith("-compatible"):
+            where += f" (base URL {cfg.base_url(vendor) or 'not set'})"
+        status = f"found {where}" if src else "missing (" + " | ".join(cfg.key_envs.get(vendor, [])) + ")"
+        if not src and vendor.endswith("-compatible"):
+            status += f", base URL {cfg.base_url(vendor) or 'not set'}"
+        print(f"  {vendor:<20} {status}")
     print("\nLocal OpenAI-compatible servers:")
     local = asyncio.run(_local_servers(cfg))
     for vendor, status in local:
         print(f"  {vendor:<18} {status}")
-    print(f"\nConfigured: provider={cfg.provider} decider={cfg.decider} stt={cfg.stt}")
+    print(f"\nConfigured: provider={cfg.provider} decider={cfg.decider} stt={cfg.stt} tts={cfg.tts or 'off'}")
     brain_up = _port_open("127.0.0.1", 8765)
     print("Brain on 127.0.0.1:8765: " + ("running" if brain_up else
           "not running (Freefall.app starts one by itself; by hand: freefall serve)"))
@@ -279,7 +343,8 @@ def cmd_doctor(args) -> int:
 # ------------------------------------------------------------------------- run
 async def _run_async(args, cfg: Config) -> int:
     from .act.executor import Executor
-    from .act.quartz import DryRunBackend, QuartzBackend
+    from .act.platform import input_monitor, live_backend
+    from .act.quartz import DryRunBackend
     from .brain import Brain, BrainConfig, Printer, timing_table
     from .capture.backends import make_backend
     from .capture.capturer import Capturer
@@ -295,6 +360,8 @@ async def _run_async(args, cfg: Config) -> int:
     from .telemetry import Telemetry
 
     live = bool(args.live)
+    from .platform import is_darwin
+
     clock = SessionClock()
     out = Printer(clock)
     tele = Telemetry(cfg.runs_dir, clock)
@@ -327,8 +394,39 @@ async def _run_async(args, cfg: Config) -> int:
     capturer.start()
 
     killswitch = KillSwitch()
-    exec_backend = QuartzBackend() if live else DryRunBackend()
+    try:
+        exec_backend = live_backend() if live else DryRunBackend()
+    except Exception as exc:
+        out(f"live input unavailable: {exc}")
+        capturer.stop()
+        tele.close()
+        return 2
     executor = Executor(exec_backend, clock, killswitch, live=live)
+    companion = None
+    if not is_darwin():
+        from .companion import Companion
+
+        companion = Companion(live)
+        executor.on_target = companion.target
+    speaker = None
+    if cfg.tts:
+        from .audio.tts import Speaker
+
+        try:
+            speaker = Speaker(cfg.tts, cfg, log=out)
+            out(f"speech: {cfg.tts}")
+        except Exception as exc:
+            out(f"speech off: {exc}")
+    if speaker:
+        show = executor.on_target
+
+        def on_target(cmd, x, y):
+            if show:
+                show(cmd, x, y)
+            if cmd.verb == "say":
+                speaker.say(cmd.args.get("text", ""))
+
+        executor.on_target = on_target
     gate = SafetyGate(decider, threshold=cfg.risk_threshold, timeout_s=cfg.risk_timeout_s, mode=cfg.risk_check,
                       confirm=terminal_confirm, live=live)
     tasks = TaskStore(Path(cfg.data_dir) / "tasks.sqlite", session=tele.session_id)
@@ -346,9 +444,7 @@ async def _run_async(args, cfg: Config) -> int:
 
     monitor = None
     if not args.no_tap:
-        from .act.interrupt import UserInputMonitor
-
-        monitor = UserInputMonitor(
+        monitor = input_monitor(
             killswitch,
             on_user_input=(lambda kind: brain.interrupt(f"user {kind}")) if live else None,
             on_kill=lambda: out("KILL SWITCH: Esc x2, stopping"),
@@ -357,7 +453,8 @@ async def _run_async(args, cfg: Config) -> int:
         if monitor.error:
             out(f"warning: {monitor.error}; Esc x2 and user-input interruption are OFF")
             if live:
-                out("refusing --live without the input tap (needs Input Monitoring). Use --no-tap to override.")
+                out("refusing --live without the input tap (macOS: Input Monitoring; Linux: the input group). "
+                    "Use --no-tap to override.")
                 capturer.stop()
                 return 2
         else:
@@ -382,6 +479,12 @@ async def _run_async(args, cfg: Config) -> int:
         raise
     finally:
         executor.release_all()
+        if hasattr(exec_backend, "close"):
+            exec_backend.close()
+        if companion:
+            companion.idle()
+        if speaker:
+            speaker.close()
         capturer.stop()
         if monitor:
             monitor.stop()
@@ -535,7 +638,7 @@ def cmd_bench(args) -> int:
 
 # ------------------------------------------------------------------------ main
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="freefall", description="Voice-and-screen computer-use agent for macOS")
+    p = argparse.ArgumentParser(prog="freefall", description="Voice-and-screen computer-use agent for macOS and Linux (Hyprland)")
     p.add_argument("--version", action="version", version=f"freefall {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -545,7 +648,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help="read VENDOR's key from env var ENV (e.g. anthropic=MY_CLAUDE_KEY)")
         sp.add_argument("--display", type=int, help="0 = display under cursor (default), N = Nth display")
         sp.add_argument("--exclude-app", action="append", metavar="BUNDLE_ID", help="hide an app from capture")
-        sp.add_argument("--capture-backend", default="auto", choices=["auto", "sck", "mss"])
+        sp.add_argument("--capture-backend", default="auto", choices=["auto", "sck", "grim", "mss"])
 
     r = sub.add_parser("run", help="run the agent loop")
     common(r)
@@ -555,6 +658,7 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--voice", action="store_true", help="listen on the microphone")
     r.add_argument("--voice-file", help="use a 16-bit WAV file as the microphone")
     r.add_argument("--stt", help="speech-to-text spec, e.g. openai:gpt-4o-mini-transcribe")
+    r.add_argument("--tts", help="speak say lines, e.g. audio-compatible:kokoro:af_heart")
     mode = r.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", default=True, help="print commands, inject nothing (default)")
     mode.add_argument("--live", action="store_true", help="inject real input with CGEvent")
@@ -605,10 +709,76 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--runs-dir", help="write a JSONL timing log per app session here (local only)")
     serve.add_argument("--pointer", help="pointer lane for `point` lines: dexter or dexter:ws://host:port/ws")
     serve.set_defaults(func=cmd_serve)
+    k = sub.add_parser("key", help="store a provider API key in the login keyring (Linux)")
+    k.add_argument("action", choices=["set", "rm", "status"])
+    k.add_argument("vendor", help="openai | anthropic | gemini | openrouter | openai-compatible | anthropic-compatible | ...")
+    k.set_defaults(func=cmd_key)
+    dt = sub.add_parser("desktop", help="Linux desktop daemon for the bar plugin and hotkeys")
+    for key in ("provider", "decider", "stt", "config"):
+        dt.add_argument("--" + key)
+    dt.set_defaults(func=cmd_desktop)
+    ctl = sub.add_parser("ctl", help="drive the desktop daemon: run, stop, status, ptt-start, ptt-stop, ptt-toggle")
+    ctl.add_argument("op", choices=["run", "stop", "status", "ptt-start", "ptt-stop", "ptt-toggle"])
+    ctl.add_argument("text", nargs="*", help="task text for run")
+    ctl.add_argument("--live", action="store_true", help="inject real input (default: dry run)")
+    ctl.set_defaults(func=cmd_ctl)
     mcp = sub.add_parser("mcp", help="expose local brain tools over stdio or HTTP")
     mcp.add_argument("--http", metavar="127.0.0.1:8766")
     mcp.set_defaults(func=cmd_mcp)
     return p
+
+
+def cmd_key(args) -> int:
+    from .secrets import available, keyring_delete, keyring_get, keyring_set
+
+    if not available():
+        print("the login keyring needs secret-tool (sudo pacman -S libsecret gnome-keyring); "
+              "or export the key as an environment variable", file=sys.stderr)
+        return 2
+    vendor = args.vendor.lower()
+    if args.action == "set":
+        import getpass
+
+        value = sys.stdin.readline().strip() if not sys.stdin.isatty() else getpass.getpass(f"{vendor} API key: ")
+        if not value:
+            print("no key given; nothing stored", file=sys.stderr)
+            return 1
+        keyring_set(vendor, value)
+        print(f"stored the {vendor} key in the login keyring")
+    elif args.action == "rm":
+        print("removed" if keyring_delete(vendor) else "nothing to remove")
+    else:
+        print("set" if keyring_get(vendor) else "not set")
+    return 0
+
+
+def cmd_desktop(args) -> int:
+    from .desktop import Desktop
+
+    extra: list[str] = []
+    for key in ("provider", "decider", "stt", "config"):
+        if getattr(args, key, None):
+            extra += [f"--{key}", getattr(args, key)]
+    stt = getattr(args, "stt", None) or _config_from_args(args).stt
+    try:
+        asyncio.run(Desktop(extra, stt=stt).serve())
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+def cmd_ctl(args) -> int:
+    import json
+
+    from .desktop import call
+
+    try:
+        out = call(args.op, text=" ".join(args.text) or None, live=args.live)
+    except OSError:
+        print("freefall desktop is not running (start it: freefall desktop)", file=sys.stderr)
+        return 2
+    print(json.dumps(out, indent=1))
+    return 1 if "error" in out else 0
 
 
 def serve_notes(cfg: Config) -> list[str]:

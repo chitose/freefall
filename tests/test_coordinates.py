@@ -132,7 +132,7 @@ def test_prompt_names_the_grid_only_for_grid_models():
 
 def test_prompt_uses_menus_by_keyboard_and_its_keys_parse():
     for space in (PIXELS, NORM1000):
-        assert "never by clicking the menu bar" in system_prompt(space)
+        assert "never by clicking the menu bar" in system_prompt(space, platform="darwin")
     for line in ("press cmd+shift+/", "press cmd+,", "press down", "press return"):
         assert isinstance(parse_line(line), Command), line
 
