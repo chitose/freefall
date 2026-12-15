@@ -33,6 +33,12 @@ def parse_tts(spec: str) -> tuple[str, str, str]:
     return vendor, model, voice or DEFAULT_VOICE
 
 
+def auth_headers(key: str | None) -> dict[str, str]:
+    """Speech servers differ: OpenAI-style ones read Bearer, gateways in front of
+    self-hosted ones (Kokoro-FastAPI behind nginx, ...) often read x-api-key. Send both."""
+    return {"authorization": f"Bearer {key}", "x-api-key": key} if key else {}
+
+
 def player() -> list[str] | None:
     for tool in ("pw-play", "paplay", "afplay"):
         if shutil.which(tool):
@@ -72,7 +78,7 @@ class Speaker:
         self.thread.join(timeout=wait_s)
 
     def _run(self) -> None:
-        headers = {"authorization": f"Bearer {self.key}"} if self.key else {}
+        headers = auth_headers(self.key)
         with httpx.Client(timeout=30.0) as http:
             while (text := self.q.get()) is not None:
                 try:

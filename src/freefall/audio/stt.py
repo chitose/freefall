@@ -16,6 +16,7 @@ import httpx
 
 from ..config import Config, split_spec
 from ..providers._http import client
+from .tts import auth_headers
 
 
 class STT(Protocol):
@@ -49,7 +50,7 @@ class OpenAITranscription:
         t0 = time.perf_counter()
         resp = await client(self.base_url).post(
             f"{self.base_url}/audio/transcriptions",
-            headers={"authorization": f"Bearer {self._key}"} if self._key else {},
+            headers=auth_headers(self._key),
             data={"model": self.model, "response_format": "json"},
             files={"file": ("audio.wav", pcm_to_wav(pcm, rate), "audio/wav")},
             timeout=httpx.Timeout(30.0),

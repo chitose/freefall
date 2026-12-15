@@ -77,3 +77,10 @@ def test_stt_audio_compatible_keyless(server):
     text = asyncio.run(stt.transcribe(b"\x00\x00" * 1600, 16000))
     assert text == "open a new tab"
     assert server.requests[0][0] == "/v1/audio/transcriptions"
+
+
+def test_auth_headers_send_bearer_and_x_api_key():
+    from freefall.audio.tts import auth_headers
+
+    assert auth_headers("k") == {"authorization": "Bearer k", "x-api-key": "k"}
+    assert auth_headers(None) == {}
