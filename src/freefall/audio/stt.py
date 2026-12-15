@@ -2,6 +2,7 @@
 
   openai:<model>      OpenAI /v1/audio/transcriptions (e.g. gpt-4o-mini-transcribe)
   groq:<model>        any OpenAI-compatible transcription endpoint via base_urls
+  audio-compatible:<model>   your own speech server (base_urls."audio-compatible"), key optional
   fake:<text>         returns fixed text (tests)
 """
 from __future__ import annotations
@@ -42,12 +43,13 @@ class OpenAITranscription:
         self.last_ms = 0.0
 
     async def transcribe(self, pcm: bytes, rate: int) -> str:
-        if not self._key:
+        keyless_ok = self.name.split(":", 1)[0] in {"audio-compatible", "openai-compatible"}
+        if not self._key and not keyless_ok:
             raise RuntimeError(f"no API key for STT {self.name}")
         t0 = time.perf_counter()
         resp = await client(self.base_url).post(
             f"{self.base_url}/audio/transcriptions",
-            headers={"authorization": f"Bearer {self._key}"},
+            headers={"authorization": f"Bearer {self._key}"} if self._key else {},
             data={"model": self.model, "response_format": "json"},
             files={"file": ("audio.wav", pcm_to_wav(pcm, rate), "audio/wav")},
             timeout=httpx.Timeout(30.0),
@@ -77,6 +79,6 @@ def make_stt(spec: str, config: Config) -> STT:
     vendor, model = split_spec(spec)
     if vendor == "fake":
         return FakeSTT(model)
-    if vendor in {"openai", "groq", "openai-compatible"}:
+    if vendor in {"openai", "groq", "openai-compatible", "audio-compatible"}:
         return OpenAITranscription(model, config.api_key(vendor), config.base_url(vendor), vendor)
     raise ValueError(f"unknown STT {spec!r}")

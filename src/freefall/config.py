@@ -23,6 +23,9 @@ DEFAULT_KEY_ENVS: dict[str, list[str]] = {
     "openrouter": ["OPENROUTER_API_KEY"],
     "openai-compatible": ["OPENAI_COMPATIBLE_API_KEY"],
     "anthropic-compatible": ["ANTHROPIC_COMPATIBLE_API_KEY"],
+    # Speech server with the OpenAI audio API (/audio/transcriptions, /audio/speech):
+    # speaches, LocalAI, openedai-speech, Groq, ... Its key is optional.
+    "audio-compatible": ["AUDIO_COMPATIBLE_API_KEY"],
     "deepgram": ["DEEPGRAM_API_KEY"],
     "typesafe": ["TYPESAFE_API_KEY"],
     "dashscope": ["DASHSCOPE_API_KEY"],
@@ -39,6 +42,7 @@ DEFAULT_BASE_URLS: dict[str, str] = {
     "lmstudio": "http://localhost:1234/v1",
     "vllm": "http://localhost:8000/v1",
     "openai-compatible": "http://localhost:8000/v1",
+    "audio-compatible": "http://localhost:8000/v1",
 }
 
 FREEFALL_ENVS = {
@@ -77,6 +81,8 @@ class Config:
     # "off" asks reasoning models (DeepSeek, Claude, Qwen3, ...) to answer without a thinking
     # pass: faster first command. "auto" sends nothing and leaves the model's default.
     thinking: str = "auto"
+    # Speak the agent's `say` lines: "" (off) | openai:<model>[:<voice>] | audio-compatible:<model>[:<voice>]
+    tts: str = ""
     frames_per_turn: int = 1
     app_response_timeout_s: float = 1.5
     coordinate_space: str = "auto"  # how the planner writes X Y: auto (per provider) | pixels | norm1000

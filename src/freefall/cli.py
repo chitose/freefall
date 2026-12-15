@@ -36,6 +36,7 @@ def _config_from_args(args) -> Config:
         "fps": getattr(args, "fps", None),
         "display": getattr(args, "display", None),
         "stt": getattr(args, "stt", None),
+        "tts": getattr(args, "tts", None),
         "runs_dir": getattr(args, "runs_dir", None),
         "pointer": getattr(args, "pointer", None),
     }
@@ -296,7 +297,7 @@ def cmd_doctor(args) -> int:
         print(f"\nDisplays: error {exc}")
     print("\nProvider keys (env var names only, values never printed):")
     for vendor in ("openai", "anthropic", "gemini", "openrouter", "openai-compatible", "anthropic-compatible",
-                   "typesafe", "deepgram"):
+                   "audio-compatible", "typesafe", "deepgram"):
         src = cfg.api_key_source(vendor)
         where = "in the login keyring" if src == "keyring" else f"in ${src}"
         if vendor.endswith("-compatible"):
@@ -309,7 +310,7 @@ def cmd_doctor(args) -> int:
     local = asyncio.run(_local_servers(cfg))
     for vendor, status in local:
         print(f"  {vendor:<18} {status}")
-    print(f"\nConfigured: provider={cfg.provider} decider={cfg.decider} stt={cfg.stt}")
+    print(f"\nConfigured: provider={cfg.provider} decider={cfg.decider} stt={cfg.stt} tts={cfg.tts or 'off'}")
     brain_up = _port_open("127.0.0.1", 8765)
     print("Brain on 127.0.0.1:8765: " + ("running" if brain_up else
           "not running (Freefall.app starts one by itself; by hand: freefall serve)"))
@@ -404,6 +405,25 @@ async def _run_async(args, cfg: Config) -> int:
 
         companion = Companion(live)
         executor.on_target = companion.target
+    speaker = None
+    if cfg.tts:
+        from .audio.tts import Speaker
+
+        try:
+            speaker = Speaker(cfg.tts, cfg, log=out)
+            out(f"speech: {cfg.tts}")
+        except Exception as exc:
+            out(f"speech off: {exc}")
+    if speaker:
+        show = executor.on_target
+
+        def on_target(cmd, x, y):
+            if show:
+                show(cmd, x, y)
+            if cmd.verb == "say":
+                speaker.say(cmd.args.get("text", ""))
+
+        executor.on_target = on_target
     gate = SafetyGate(decider, threshold=cfg.risk_threshold, timeout_s=cfg.risk_timeout_s, mode=cfg.risk_check,
                       confirm=terminal_confirm, live=live)
     tasks = TaskStore(Path(cfg.data_dir) / "tasks.sqlite", session=tele.session_id)
@@ -460,6 +480,8 @@ async def _run_async(args, cfg: Config) -> int:
             exec_backend.close()
         if companion:
             companion.idle()
+        if speaker:
+            speaker.close()
         capturer.stop()
         if monitor:
             monitor.stop()
@@ -633,6 +655,7 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--voice", action="store_true", help="listen on the microphone")
     r.add_argument("--voice-file", help="use a 16-bit WAV file as the microphone")
     r.add_argument("--stt", help="speech-to-text spec, e.g. openai:gpt-4o-mini-transcribe")
+    r.add_argument("--tts", help="speak say lines, e.g. audio-compatible:kokoro:af_heart")
     mode = r.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", default=True, help="print commands, inject nothing (default)")
     mode.add_argument("--live", action="store_true", help="inject real input with CGEvent")

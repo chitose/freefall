@@ -234,14 +234,16 @@ freefall ctl run "open a new browser tab"                              # --live 
 provider = "openai-compatible:qwen3-vl-30b"        # POST {base}/chat/completions
 # provider = "anthropic-compatible:glm-5v"         # POST {base}/messages (x-api-key and Bearer)
 decider = "local"                                  # or structured:openai-compatible:<small model>
-stt = "openai-compatible:whisper-large-v3"         # push to talk: POST {base}/audio/transcriptions
+stt = "audio-compatible:whisper-large-v3"          # push to talk: POST {audio base}/audio/transcriptions
+tts = "audio-compatible:kokoro:af_heart"           # speak say lines: POST {audio base}/audio/speech (model:voice)
 
 [base_urls]
 "openai-compatible" = "https://llm.example.com/v1"
 "anthropic-compatible" = "https://gateway.example.com/v1"
+"audio-compatible" = "http://localhost:8880/v1"    # any OpenAI audio API server (speaches, LocalAI, Groq, ...)
 ```
 
-`freefall doctor` shows which key and base URL each one resolves to. Click the parachute to type a task (dry run or live), talk, or stop; right click stops. [linux/omarchy/freefall.lua](linux/omarchy/freefall.lua) adds autostart, hold Super+Ctrl+G to talk and Super+Ctrl+Esc to stop. The `freefall.companion` plugin (`omarchy plugin enable freefall.companion`) is the on-screen companion: a click-through overlay that flies a ring to each point the agent is about to act on, labelled with the action (tagged "dry run" unless live). Every `freefall run` on Linux feeds it through `$XDG_RUNTIME_DIR/freefall/companion.json`. Limits for now: `--exclude-app` takes Hyprland window classes, Background mode is macOS only, shortcut keys assume a US layout, and grim capture is about 250 ms a frame.
+`audio-compatible` is its own server and key (`freefall key set audio-compatible`, optional for local servers), so speech can come from somewhere other than the chat model. Speech plays through `pw-play` on a background thread and never holds up the agent. `freefall doctor` shows which key and base URL each one resolves to. Click the parachute to type a task (dry run or live), talk, or stop; right click stops. [linux/omarchy/freefall.lua](linux/omarchy/freefall.lua) adds autostart, hold Super+Ctrl+G to talk and Super+Ctrl+Esc to stop. The `freefall.companion` plugin (`omarchy plugin enable freefall.companion`) is the on-screen companion: a click-through overlay that flies a ring to each point the agent is about to act on, labelled with the action (tagged "dry run" unless live). Every `freefall run` on Linux feeds it through `$XDG_RUNTIME_DIR/freefall/companion.json`. Limits for now: `--exclude-app` takes Hyprland window classes, Background mode is macOS only, shortcut keys assume a US layout, and grim capture is about 250 ms a frame.
 
 ## Use it from other agents (MCP)
 
