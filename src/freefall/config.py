@@ -22,6 +22,7 @@ DEFAULT_KEY_ENVS: dict[str, list[str]] = {
     "gemini": ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
     "openrouter": ["OPENROUTER_API_KEY"],
     "openai-compatible": ["OPENAI_COMPATIBLE_API_KEY"],
+    "anthropic-compatible": ["ANTHROPIC_COMPATIBLE_API_KEY"],
     "deepgram": ["DEEPGRAM_API_KEY"],
     "typesafe": ["TYPESAFE_API_KEY"],
     "dashscope": ["DASHSCOPE_API_KEY"],
@@ -114,19 +115,28 @@ class Config:
     key_envs: dict[str, list[str]] = field(default_factory=lambda: {k: list(v) for k, v in DEFAULT_KEY_ENVS.items()})
     base_urls: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_BASE_URLS))
 
-    # ---- secrets (never stored, read from env at call time) ----
+    # ---- secrets (read at call time: env first, then the login keyring on Linux) ----
     def api_key(self, vendor: str) -> str | None:
         for name in self.key_envs.get(vendor, []):
             value = os.environ.get(name)
             if value:
                 return value
+        if vendor in self.key_envs:
+            from .secrets import keyring_get
+
+            return keyring_get(vendor)
         return None
 
     def api_key_source(self, vendor: str) -> str | None:
-        """Name of the env var that supplies the key (never the value)."""
+        """Where the key comes from: an env var name or "keyring" (never the value)."""
         for name in self.key_envs.get(vendor, []):
             if os.environ.get(name):
                 return name
+        if vendor in self.key_envs:
+            from .secrets import keyring_get
+
+            if keyring_get(vendor):
+                return "keyring"
         return None
 
     def base_url(self, vendor: str) -> str:

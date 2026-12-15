@@ -3,7 +3,9 @@
 --   dofile(os.getenv("HOME") .. "/Projects/freefall/linux/omarchy/freefall.lua")
 -- (or copy the lines). Needs `freefall` on PATH: make linux-install.
 
--- Start the desktop daemon with the session. Add --provider vendor:model to pick the model.
+-- Start the desktop daemon with the session. The model comes from ~/.config/freefall/config.toml
+-- (see the README: openai-compatible or anthropic-compatible, any base URL), keys from
+-- `freefall key set <vendor>` (login keyring) or the environment.
 o.launch_on_start("freefall desktop")
 
 -- Push to talk: hold to speak, let go to send (dry run; add --live to act for real).

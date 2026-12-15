@@ -34,9 +34,10 @@ class AnthropicProvider:
     supports_images = True
     supports_audio_in = False
 
-    def __init__(self, model: str, api_key: str | None, base_url: str):
+    def __init__(self, model: str, api_key: str | None, base_url: str, vendor: str = "anthropic"):
         self.model = model
-        self.name = f"anthropic:{model}"
+        self.vendor = vendor
+        self.name = f"{vendor}:{model}"
         self._key = api_key
         self.base_url = base_url
         self.timing = StreamTiming()
@@ -49,10 +50,18 @@ class AnthropicProvider:
         tools: Sequence[ToolSpec] = (),
         max_tokens: int = 800,
     ) -> AsyncIterator[str]:
-        if not self._key:
-            raise ProviderError("no Anthropic API key (set ANTHROPIC_API_KEY)")
+        compatible = self.vendor != "anthropic"
+        if not self.base_url:
+            raise ProviderError(f"no base URL for {self.vendor} (set FREEFALL_ANTHROPIC_COMPATIBLE_BASE_URL "
+                                "or base_urls.anthropic-compatible in ~/.config/freefall/config.toml)")
+        if not self._key and not compatible:
+            raise ProviderError("no Anthropic API key (set ANTHROPIC_API_KEY or: freefall key set anthropic)")
         self.timing = StreamTiming()
-        headers = {"x-api-key": self._key, "anthropic-version": API_VERSION, "content-type": "application/json"}
+        headers = {"anthropic-version": API_VERSION, "content-type": "application/json"}
+        if self._key:
+            headers["x-api-key"] = self._key
+            if compatible:  # many Anthropic-compatible gateways take a bearer token instead
+                headers["authorization"] = f"Bearer {self._key}"
         payload = build_payload(self.model, messages, images, max_tokens)
         async for ev in sse_json(
             f"{self.base_url}/messages", headers=headers, payload=payload, timing=self.timing, base_url=self.base_url
@@ -76,5 +85,7 @@ class AnthropicProvider:
         self.timing.mark_done()
 
 
-def create(model: str, config) -> AnthropicProvider:
-    return AnthropicProvider(model, config.api_key("anthropic"), config.base_url("anthropic"))
+def create(model: str, config, vendor: str = "anthropic") -> AnthropicProvider:
+    if vendor == "claude":
+        vendor = "anthropic"
+    return AnthropicProvider(model, config.api_key(vendor), config.base_url(vendor), vendor=vendor)

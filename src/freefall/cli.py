@@ -56,8 +56,8 @@ def _vendor_has_key(cfg: Config, spec: str) -> bool:
         return cfg.api_key("typesafe") is not None
     if vendor == "structured":
         return _vendor_has_key(cfg, rest)
-    if vendor in {"ollama", "lmstudio", "vllm", "openai-compatible"}:
-        return True
+    if vendor in {"ollama", "lmstudio", "vllm", "openai-compatible", "anthropic-compatible"}:
+        return True  # self-hosted or gateway: a key is optional
     key_vendor = {
         "claude": "anthropic", "google": "gemini", "gemini-live": "gemini", "gemini-computer-use": "gemini",
         "openai-realtime": "openai", "realtime": "openai",
@@ -217,7 +217,7 @@ def doctor_fixes(perms: list[tuple[str, str, str]], key_vendors: set[str], local
                      f"{host_app}, then quit and reopen it. Shortcut: "
                      f"open 'x-apple.systempreferences:com.apple.preference.security?{pane}'")
     vendor, _ = split_spec(cfg.provider)
-    usable = bool(key_vendors) or bool(local_up)
+    usable = bool(key_vendors) or bool(local_up) or (vendor.endswith("-compatible") and bool(cfg.base_url(vendor)))
     if not usable:
         fixes.append("No model is reachable: no API key in the environment and no local server running. Pick one: "
                      "export OPENROUTER_API_KEY=... (one key, many models), or paste a key in Freefall.app > "
@@ -295,10 +295,16 @@ def cmd_doctor(args) -> int:
     except Exception as exc:
         print(f"\nDisplays: error {exc}")
     print("\nProvider keys (env var names only, values never printed):")
-    for vendor in ("openai", "anthropic", "gemini", "openrouter", "openai-compatible", "typesafe", "deepgram"):
+    for vendor in ("openai", "anthropic", "gemini", "openrouter", "openai-compatible", "anthropic-compatible",
+                   "typesafe", "deepgram"):
         src = cfg.api_key_source(vendor)
-        status = f"found in ${src}" if src else "missing (" + " | ".join(cfg.key_envs.get(vendor, [])) + ")"
-        print(f"  {vendor:<18} {status}")
+        where = "in the login keyring" if src == "keyring" else f"in ${src}"
+        if vendor.endswith("-compatible"):
+            where += f" (base URL {cfg.base_url(vendor) or 'not set'})"
+        status = f"found {where}" if src else "missing (" + " | ".join(cfg.key_envs.get(vendor, [])) + ")"
+        if not src and vendor.endswith("-compatible"):
+            status += f", base URL {cfg.base_url(vendor) or 'not set'}"
+        print(f"  {vendor:<20} {status}")
     print("\nLocal OpenAI-compatible servers:")
     local = asyncio.run(_local_servers(cfg))
     for vendor, status in local:
@@ -677,6 +683,10 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--runs-dir", help="write a JSONL timing log per app session here (local only)")
     serve.add_argument("--pointer", help="pointer lane for `point` lines: dexter or dexter:ws://host:port/ws")
     serve.set_defaults(func=cmd_serve)
+    k = sub.add_parser("key", help="store a provider API key in the login keyring (Linux)")
+    k.add_argument("action", choices=["set", "rm", "status"])
+    k.add_argument("vendor", help="openai | anthropic | gemini | openrouter | openai-compatible | anthropic-compatible | ...")
+    k.set_defaults(func=cmd_key)
     dt = sub.add_parser("desktop", help="Linux desktop daemon for the bar plugin and hotkeys")
     for key in ("provider", "decider", "stt", "config"):
         dt.add_argument("--" + key)
@@ -690,6 +700,30 @@ def build_parser() -> argparse.ArgumentParser:
     mcp.add_argument("--http", metavar="127.0.0.1:8766")
     mcp.set_defaults(func=cmd_mcp)
     return p
+
+
+def cmd_key(args) -> int:
+    from .secrets import available, keyring_delete, keyring_get, keyring_set
+
+    if not available():
+        print("the login keyring needs secret-tool (sudo pacman -S libsecret gnome-keyring); "
+              "or export the key as an environment variable", file=sys.stderr)
+        return 2
+    vendor = args.vendor.lower()
+    if args.action == "set":
+        import getpass
+
+        value = sys.stdin.readline().strip() if not sys.stdin.isatty() else getpass.getpass(f"{vendor} API key: ")
+        if not value:
+            print("no key given; nothing stored", file=sys.stderr)
+            return 1
+        keyring_set(vendor, value)
+        print(f"stored the {vendor} key in the login keyring")
+    elif args.action == "rm":
+        print("removed" if keyring_delete(vendor) else "nothing to remove")
+    else:
+        print("set" if keyring_get(vendor) else "not set")
+    return 0
 
 
 def cmd_desktop(args) -> int:
