@@ -11,7 +11,7 @@ from freefall.types import DisplayGeometry, Frame
 
 def test_labels():
     assert label_for(parse_line('type "hello"')) == "type “hello”"
-    assert label_for(parse_line("press ctrl+l")) == "press control+l"
+    assert label_for(parse_line("press ctrl+l")) == "press ctrl+l"
     assert label_for(parse_line("click 1 2 right")) == "right click"
     assert label_for(parse_line("double 1 2")) == "double click"
     assert label_for(parse_line('say "on it"')) == "on it"

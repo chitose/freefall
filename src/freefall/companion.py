@@ -25,7 +25,8 @@ def label_for(cmd: Command) -> str:
         text = a.get("text", "").replace("\n", " ⏎ ")
         return f"type “{text[:MAX_LABEL]}”" + ("…" if len(text) > MAX_LABEL else "")
     if v == "press":
-        return "press " + "+".join(a.get("keys", []))
+        names = {"control": "ctrl", "option": "alt", "cmd": "super"}
+        return "press " + "+".join(names.get(k, k) for k in a.get("keys", []))
     if v == "click":
         n = a.get("count", 1)
         button = a.get("button", "left")
